@@ -114,7 +114,8 @@
 
   let hls = null;
   let soundOn = false;       // user tapped for sound
-  let adBreak = false;       // currently inside an ad break window
+  let adBreak = false;       // currently inside an ad break window (UI/countdown)
+  let adAudio = false;       // audio break state, starts BREAK_LEAD_MS early
   let breakMode = 'lofi';    // what to do during breaks: mute, lofi, ads
   try {
     const saved = localStorage.getItem('cnbcBreakMode');
@@ -155,7 +156,7 @@
 
     // CNBC target: low floor during lofi/mute breaks, else restore the slider.
     let cnbcTarget;
-    if (adBreak && (breakMode === 'lofi' || breakMode === 'mute')) {
+    if (adAudio && (breakMode === 'lofi' || breakMode === 'mute')) {
       if (savedSlider === null) savedSlider = video.volume;
       cnbcTarget = cnbcLow();
     } else {
@@ -165,7 +166,7 @@
 
     // LoFi target: prominent only during a lofi break; otherwise the
     // above-mute floor (never 0, never muted) so it's instantly ready.
-    const lofiProminent = !!(adBreak && breakMode === 'lofi');
+    const lofiProminent = !!(adAudio && breakMode === 'lofi');
     const lofiTarget = lofiProminent ? LOFI_HIGH : LOFI_LOW;
 
     // Fade toward the targets (skips re-fading when targets are unchanged, since
@@ -434,19 +435,27 @@
     return out;
   }
 
+  // Start the break audio switch this long before the SCTE-35 break start, so
+  // the FADE_MS fade is finished by the time the ad's audio begins. Only audio
+  // is affected: the mode selector and countdown still flip at the break.
+  const BREAK_LEAD_MS = 1000;
+
   function evaluateBreak() {
     const now = programNow();
     const wins = breakWindows();
     let inside = false;
+    let audioInside = false;
     let activeEnd = null;
     let nextStart = null;
     for (const w of wins) {
       if (w.isBreak) {
         if (now >= w.start && now < w.end) { inside = true; activeEnd = w.end; }
         else if (now < w.start && (nextStart === null || w.start < nextStart)) nextStart = w.start;
+        if (now >= w.start - BREAK_LEAD_MS && now < w.end) audioInside = true;
       }
     }
     adBreak = inside;
+    adAudio = audioInside;
     if (adBreak !== wasInAd) wasInAd = adBreak;
     adctl.classList.toggle('show', adBreak);
     if (adBreak) {
